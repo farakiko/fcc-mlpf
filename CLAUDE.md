@@ -78,6 +78,12 @@ mean something else in the ML literature.
   evaluated on every sample separately (2026-10-29).
 - **Curve names** (2026-11-11): "Conformal tracking", "ML tracking (CLD-only training)", "ML
   tracking (CLD+IDEA training)". Model names in `docs/results.md`: v1, v1.1, v2, v3a/b.
+- **Key4hep integration is for CLD only** (2026-12-01): the goal is to merge into
+  key4hep/k4RecTracker a [T] finder that does better than conformal tracking on CLD, as an
+  optional algorithm next to `GGTFTrackFinder` (`Tracking/components/`), replacing nothing.
+  IDEA stays R&D in this repository (GGTF covers IDEA there). The PR's performance plots use
+  double-majority matching, the benchmark people use, and come from the finder and the fit run
+  inside Key4hep (`k4/`, `run_genfit.py --model`), not from the Python chain.
 
 ## Standing conclusions to respect
 
@@ -102,6 +108,12 @@ mean something else in the ML literature.
    type and energy, then mixed-detector training. IDEA [HitPF] data depend on the IDEA o2
    production and its offline truth links (with S. H. Ko). Final test: ALLEGRO, left out of
    training and reached by fine-tuning.
+5. [T] in Key4hep for CLD (2026-12-01): ONNX graph and `k4/` algorithm validated (identical to
+   the Python chain up to threshold rounding). Next: find and fit the held-out CLD samples
+   inside Key4hep for the PR plots against conformal tracking, with the finder's time per
+   event; then port to a k4RecTracker fork (component, ctest with a hosted model, steering
+   example) after agreeing placement and model hosting with A. De Vita, M. D. Garcia and
+   B. Francois.
 
 ## Working rules (user)
 
@@ -160,7 +172,7 @@ READMEs and docs follow the user's papers (e.g. arXiv:2606.14373):
   `run_pf.sh`, `mask3d/` (ported from mlpf; parts derive from hepattn, GPL-3.0).
 - `pipeline/pretrain/tracking/export_onnx.py`: a checkpoint as one ONNX graph (features, model,
   decision rule); `k4/`: the [T] finder as a Gaudi algorithm on that graph
-  (`TrackFormerTrackFinder`, run through `genfit/run_genfit.py --model`), CLD only so far.
+  (`TrackFormerTrackFinder`, run through `genfit/run_genfit.py --model`), CLD only.
 - `pipeline/finetune/`: planned.
 - `docs/acat2027_abstract.md` (the target), `docs/results.md` (the results log).
 - Pinned stacks: CLD production = key4hep 2026-04-08; IDEA and Genfit = nightly 2026-10-04

@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <limits>
 #include <map>
 #include <memory>
@@ -31,7 +33,6 @@
 
 #include "onnxruntime_cxx_api.h"
 
-#include "Gaudi/Accumulators.h"
 #include "Gaudi/Property.h"
 #include "GaudiKernel/GaudiException.h"
 
@@ -120,6 +121,7 @@ struct TrackFormerTrackFinder final
 
   edm4hep::TrackCollection
   operator()(const std::vector<const edm4hep::TrackerHitPlaneCollection*>& planar) const override {
+    const auto t0 = std::chrono::steady_clock::now();
     if (planar.size() != m_roles.value().size()) {
       throw GaudiException("PlanarRoles must give one role per input collection", name(), StatusCode::FAILURE);
     }
@@ -147,7 +149,7 @@ struct TrackFormerTrackFinder final
       return tracks;
     }
     if (n > m_maxHits) {
-      ++m_skipped;
+      m_skipped++;
       warning() << "event with " << n << " hits > MaxHits = " << m_maxHits << ": no tracks" << endmsg;
       return tracks;
     }
@@ -183,8 +185,20 @@ struct TrackFormerTrackFinder final
         track.addToTrackerHits(hits[j]);
       }
     }
-    m_tracks += tracks.size();
+    m_events++;
+    m_nTracks += tracks.size();
+    m_nHits += n;
+    m_microseconds += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
     return tracks;
+  }
+
+  StatusCode finalize() override {
+    const long events = m_events.load();
+    const double ev = std::max(events, 1L);
+    info() << events << " events with hits run through the model, " << m_skipped.load()
+           << " skipped (MaxHits); per event: " << m_nHits.load() / ev << " hits, " << m_nTracks.load() / ev
+           << " tracks, " << 1e-3 * m_microseconds.load() / ev << " ms (columns, model, tracks; wall clock)" << endmsg;
+    return Transformer::finalize();
   }
 
 private:
@@ -202,8 +216,8 @@ private:
   std::unique_ptr<Ort::Session> m_session;
   std::array<float, 4> m_rule{};                           // thr, k, p_hi, floor
 
-  mutable Gaudi::Accumulators::Counter<> m_skipped{this, "events skipped (MaxHits)"};
-  mutable Gaudi::Accumulators::StatCounter<> m_tracks{this, "tracks per event"};
+  // run summary, printed by finalize()
+  mutable std::atomic<long> m_events{0}, m_skipped{0}, m_nTracks{0}, m_nHits{0}, m_microseconds{0};
 };
 
 DECLARE_COMPONENT(TrackFormerTrackFinder)

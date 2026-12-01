@@ -84,7 +84,9 @@ def export(args):
                          capture_output=True, text=True).stdout.strip()
     with open(args.ckpt, "rb") as f:
         sha = hashlib.sha256(f.read()).hexdigest()
-    meta = dict(checkpoint=os.path.abspath(args.ckpt), checkpoint_sha256=sha, attn=model.attn,
+    # the checkpoint as run/epoch (the names of docs/results.md); its SHA-256 identifies it exactly
+    run_epoch = "/".join(os.path.abspath(args.ckpt).split(os.sep)[-2:])
+    meta = dict(checkpoint=run_epoch, checkpoint_sha256=sha, attn=model.attn,
                 lsh_seed=str(args.lsh_seed) if model.attn == "lsh" else "", slots=str(len(model.slots)),
                 columns=",".join(FEAT_COLS), output="slot id per hit, -1 = background",
                 code=git, torch=torch.__version__)

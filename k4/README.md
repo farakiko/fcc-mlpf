@@ -21,10 +21,11 @@ order, as step B does. A model retrained with other features or thresholds is a 
 needs no change here. At initialization the algorithm compares the column layout recorded in
 the graph's metadata with its own and refuses a graph that expects another layout.
 
-The algorithm reads planar hits (`edm4hep::TrackerHitPlane`): all of CLD, and the vertex
-detector and silicon wrapper of IDEA. The drift-chamber hits of IDEA (`edm4hep::SenseWireHit`)
-are not supported yet; their columns, in particular the left and right candidate points, must
-first reproduce the IDEA adapter.
+The integration targets CLD: the algorithm is meant to join key4hep/k4RecTracker as an
+optional track finder next to `GGTFTrackFinder`, and to be compared there with conformal
+tracking. It reads planar hits (`edm4hep::TrackerHitPlane`), which are all of CLD's tracker
+hits. Drift-chamber hits (`edm4hep::SenseWireHit`, IDEA) are not supported; IDEA remains
+R&D in this repository.
 
 | property | default | meaning |
 |---|---|---|

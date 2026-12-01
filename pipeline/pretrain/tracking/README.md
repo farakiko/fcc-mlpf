@@ -229,7 +229,8 @@ definition, the model and the decision rule, from the 21 canonical hit columns o
 a slot id per hit. The algorithm ([`k4/`](../../../k4/README.md)) then only fills these
 columns from EDM4hep, which is the detector's adapter (`postprocessing/`), and groups the hits
 by slot; a retrained model is a new file and needs no change in the algorithm. The thresholds of the rule are inputs of the graph,
-and the file records the checkpoint (path and SHA-256) and the code version in its metadata.
+and the file records the checkpoint (run and epoch, and its SHA-256) and the code version in its
+metadata.
 
 ```bash
 python export_onnx.py export --ckpt runs/t_cld_all/ep_019.pt --out t_cld_all.onnx

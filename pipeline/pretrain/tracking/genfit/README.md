@@ -54,7 +54,7 @@ Steps A and B also run inside Key4hep, as the algorithm of [`k4/`](../../../../k
 which reads the digitized hits and applies the graph that `../export_onnx.py` writes from a
 checkpoint. `run_genfit.py --model NAME=FILE.onnx` adds it to the job and writes
 `MLTracks_NAME`, which `--inputTracks` can then fit in the same pass; without `--inputTracks`
-the job only finds tracks. This form is for CLD so far (planar hits only).
+the job only finds tracks. This form is for CLD (planar hits only).
 `compare_tracks.py` compares two track collections of the same events track by track, for
 example the tracks of the algorithm with those of steps A and B:
 
