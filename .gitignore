@@ -9,3 +9,5 @@ runs/
 .claude/settings.local.json
 testdata/
 plots/
+k4/build/
+*.onnx

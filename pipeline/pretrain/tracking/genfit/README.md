@@ -50,6 +50,20 @@ python analyze_fitted.py --detector cld --baseline none --tag cld \
 
 With several collections, step D takes `--tracks GenfitTracks_<name>`.
 
+Steps A and B also run inside Key4hep, as the algorithm of [`k4/`](../../../../k4/README.md),
+which reads the digitized hits and applies the graph that `../export_onnx.py` writes from a
+checkpoint. `run_genfit.py --model NAME=FILE.onnx` adds it to the job and writes
+`MLTracks_NAME`, which `--inputTracks` can then fit in the same pass; without `--inputTracks`
+the job only finds tracks. This form is for CLD so far (planar hits only).
+`compare_tracks.py` compares two track collections of the same events track by track, for
+example the tracks of the algorithm with those of steps A and B:
+
+```bash
+k4/build/run k4run run_genfit.py --detector cld --inputFile <rec_ml> --outputFile found.edm4hep.root \
+    --model v2=t_cld_all.onnx --rescue 4,0.95,0.05
+python compare_tracks.py --files found.edm4hep.root --a MLTracks --b MLTracks_v2
+```
+
 `run_chain.sh` runs steps A to C in this way for several checkpoints over a list of source
 files of one sample, fitting the files in parallel (`-j`), and with `-E` adds step E and
 `compare_fit_failures.py` (for the particles whose candidate fails to fit in one model, what

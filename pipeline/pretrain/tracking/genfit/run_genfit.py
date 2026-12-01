@@ -16,6 +16,10 @@
 #   k4run run_genfit.py --detector cld --inputFile <rec_ml> --outputFile fitted.edm4hep.root \
 #         --inputTracks MLTracks_v1,MLTracks_v2,SiTracks_Refitted \
 #         --outputTracks GenfitTracks_v1,GenfitTracks_v2,GenfitBaseTracks
+#   the [T] finder in the same job (steps A and B in C++, k4/README.md), from the digitized hits:
+#   k4/build/run k4run run_genfit.py --detector cld --inputFile <rec> --outputFile fitted.edm4hep.root \
+#         --model v2=t_cld_all.onnx --rescue 4,0.95,0.05 --inputTracks MLTracks_v2
+#   (without --inputTracks the job only finds: MLTracks_v2 is written, nothing is fitted)
 #
 # Commissioning input = the conformal tracker's collection (--inputTracks SiTracks_Refitted);
 # the ML pipeline swaps in the exported ML track collection (same algorithm, finder-agnostic
@@ -41,13 +45,19 @@ parser.add_argument("--detector", required=True, choices=sorted(detectors.DETECT
 parser.add_argument("--inputFile", required=True,
                     help="input file, or comma-separated list (one geometry init for all)")
 parser.add_argument("--outputFile", default="genfit_fitted.edm4hep.root")
-parser.add_argument("--inputTracks", required=True,
+parser.add_argument("--inputTracks", default="",
                     help="input TrackCollection(s) to fit, comma-separated (e.g. MLTracks, or the "
-                         "baseline: detectors.py baseline_tracks)")
+                         "baseline: detectors.py baseline_tracks); none: no fit")
 parser.add_argument("--outputTracks", default="GenfitTracks",
                     help="fitted TrackCollection name, or a comma-separated list parallel to "
                          "--inputTracks (change it to refit a file that already carries "
                          "GenfitTracks, e.g. the baseline after an ML chain)")
+parser.add_argument("--model", action="append", default=[], metavar="NAME=FILE.onnx",
+                    help="run the [T] finder (k4/, TrackFormerTrackFinder) on the graph of "
+                         "export_onnx.py, writing MLTracks_NAME; repeatable")
+parser.add_argument("--rescue", default="", metavar="K,P_HI,FLOOR",
+                    help="--model: slot acceptance on hit evidence (model.TrackFormer.assign), "
+                         "e.g. 4,0.95,0.05 (CLD)")
 parser.add_argument("--nev", type=int, default=-1)
 parser.add_argument("--geometry", default="",
                     help="compact XML (default: the detector's geometry entry in detectors.py)")
@@ -59,10 +69,33 @@ io_svc = IOSvc("IOSvc")
 io_svc.Input = args.inputFile.split(",") if "," in args.inputFile else args.inputFile
 io_svc.Output = args.outputFile
 
+finders = []
+if args.model:
+    try:
+        from Configurables import TrackFormerTrackFinder
+    except ImportError:
+        sys.exit("--model needs the k4/ components: build them and run through k4/build/run (k4/README.md)")
+    if any(mode != "collection" for _, _, _, mode in cfg["hits"]):
+        sys.exit(f"--model: the finder reads planar hit collections only, not yet {args.detector}")
+    for spec in args.model:
+        name, path = spec.split("=", 1)
+        finders.append(TrackFormerTrackFinder(
+            f"TrackFormerTrackFinder_{name}",
+            InputPlanarHitCollections=[digi for _, digi, _, _ in cfg["hits"]],
+            PlanarRoles=[role for role, _, _, _ in cfg["hits"]],
+            OutputTracks=[f"MLTracks_{name}"],
+            ModelPath=os.path.abspath(path),
+            Rescue=[float(v) for v in args.rescue.split(",")] if args.rescue else [],
+            OutputLevel=INFO,
+        ))
+
 from Configurables import GenfitTrackFitter
-ins, outs = args.inputTracks.split(","), args.outputTracks.split(",")
+ins = args.inputTracks.split(",") if args.inputTracks else []
+outs = args.outputTracks.split(",") if ins else []
 if len(ins) != len(outs):
     sys.exit(f"--inputTracks has {len(ins)} collections, --outputTracks {len(outs)}")
+if not ins and not finders:
+    sys.exit("nothing to do: give --inputTracks and/or --model")
 fitters = []
 for inp, out in zip(ins, outs):
     fitter = GenfitTrackFitter(
@@ -99,7 +132,7 @@ from k4FWCore import ApplicationMgr
 audsvc = AuditorSvc()
 audsvc.Auditors = [ChronoAuditor()]
 ApplicationMgr(
-    TopAlg=fitters,
+    TopAlg=finders + fitters,
     EvtSel="NONE",
     ExtSvc=[geoservice, EventDataSvc("EventDataSvc"), audsvc],
     StopOnSignal=True,

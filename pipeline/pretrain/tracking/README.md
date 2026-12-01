@@ -226,9 +226,9 @@ The aim is to run the finder inside Key4hep, as a reconstruction algorithm that 
 digitized tracker hits and writes an `edm4hep::TrackCollection` for `GenfitTrackFitter` in the
 same job. `export_onnx.py` writes a checkpoint as one ONNX graph that contains the feature
 definition, the model and the decision rule, from the 21 canonical hit columns of one event to
-a slot id per hit. The algorithm then only fills these columns from EDM4hep, which is the
-detector's adapter (`postprocessing/`), and groups the hits by slot; a retrained model is a new
-file and needs no change in the algorithm. The thresholds of the rule are inputs of the graph,
+a slot id per hit. The algorithm ([`k4/`](../../../k4/README.md)) then only fills these
+columns from EDM4hep, which is the detector's adapter (`postprocessing/`), and groups the hits
+by slot; a retrained model is a new file and needs no change in the algorithm. The thresholds of the rule are inputs of the graph,
 and the file records the checkpoint (path and SHA-256) and the code version in its metadata.
 
 ```bash

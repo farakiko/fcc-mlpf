@@ -155,9 +155,12 @@ READMEs and docs follow the user's papers (e.g. arXiv:2606.14373):
 - `pipeline/pretrain/tracking/genfit/`: `detectors.py`, `edm4hep_io.py`, steps A-E
   (`export_infer.py`, `write_mltracks.py`, `run_genfit.py`, `states_to_parquet.py`,
   `analyze_fitted.py`), `run_chain.sh` (A-C, optionally E, over many files and models),
-  `plot_physics.py`, `summarize_samples.py`, `compare_fit_failures.py`.
+  `plot_physics.py`, `summarize_samples.py`, `compare_fit_failures.py`, `compare_tracks.py`.
 - `pipeline/pretrain/mlpf/` ([HitPF]): `data.py`, `model.py`, `metrics.py`, `train.py`,
   `run_pf.sh`, `mask3d/` (ported from mlpf; parts derive from hepattn, GPL-3.0).
+- `pipeline/pretrain/tracking/export_onnx.py`: a checkpoint as one ONNX graph (features, model,
+  decision rule); `k4/`: the [T] finder as a Gaudi algorithm on that graph
+  (`TrackFormerTrackFinder`, run through `genfit/run_genfit.py --model`), CLD only so far.
 - `pipeline/finetune/`: planned.
 - `docs/acat2027_abstract.md` (the target), `docs/results.md` (the results log).
 - Pinned stacks: CLD production = key4hep 2026-04-08; IDEA and Genfit = nightly 2026-10-04

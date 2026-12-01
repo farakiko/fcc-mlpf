@@ -182,6 +182,19 @@ On IDEA, full attention takes 614 ms per event and block attention 63 ms, ten ti
 time grows faster than linearly with the number of hits (`onnx_time.pdf`). The time includes
 the features and the decision rule, not the reading of the event.
 
+### The finder in Key4hep (2026-12-01)
+
+The ONNX graph of v2 runs in Key4hep as the Gaudi algorithm `TrackFormerTrackFinder` (`k4/`),
+which reads the digitized hit collections and writes the tracks. On the 200 held-out CLD tt̄
+events of the previous entry (the first 20 sorted REC files), its 12,033 tracks are identical,
+in the same order and with their hits in the same order, to the tracks built from ONNX Runtime
+in Python on the columns of the postprocessing adapter, in every event: the columns, roles and
+hit provenance of the C++ side are exact. Against steps A and B of the Python chain (PyTorch),
+12,027 of 12,034 tracks are identical; the others, 7 against 6 tracks in 4 events, follow from
+the hits that lie at a threshold of the rule (previous entry). Finding and fitting in one job
+(`run_genfit.py --model ... --inputTracks MLTracks_v2`) on one file of 10 events gives 613
+tracks, of which 87.9% converge, in line with the fit failures of ML candidates (8-12%).
+
 ## Track fitting with Genfit
 
 ### Commissioning on CLD (2026-10-13 to 2026-10-15)
