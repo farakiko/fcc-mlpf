@@ -9,5 +9,9 @@ mplhep
 # EDM4hep ROOT reading (postprocessing adapters, validation audit, Genfit chain steps A, D, E):
 uproot
 awkward
+# Export of [T] to ONNX and its check (pipeline/pretrain/tracking/export_onnx.py):
+onnx
+onnxscript
+onnxruntime
 # Not covered here: sample production, the IDEA conversion and the Genfit fit (k4run) run in a
 # Key4hep environment from cvmfs (see the respective READMEs).

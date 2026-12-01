@@ -162,6 +162,26 @@ continuing past the maximum radius (8.3%, 22% fail). Candidates that stop before
 point fail in 1.0% of cases. The conformal tracks almost never continue past the turning
 point (0.1%), which is the other face of their incompleteness.
 
+### Inference with ONNX Runtime (2026-12-01)
+
+As the first step towards a Key4hep algorithm, v2 (full attention) and its block-attention
+retraining were exported as ONNX graphs that contain the features, the model and the decision
+rule (`pipeline/pretrain/tracking/export_onnx.py`). Against the PyTorch path of the Genfit
+chain's step A, hit by hit, on the first held-out chunk of each sample (200 CLD tt̄ events,
+187,723 hits; 200 CLD 91 GeV events, 75,135 hits; 100 IDEA Z → qq events, 405,273 hits),
+5 hits in 5 events (full attention) and 8 hits in 4 events (block attention) change track,
+all on CLD and none on IDEA. Every such event has a probability of the slots involved within
+2 × 10⁻⁴ of its threshold in the rule, so the differences are rounding at a threshold: the graph computes
+the features in float32, and the kernels differ. In one case a slot activity of 0.4998 sits
+at the 0.5 threshold, and the slot claims five hits in one runtime and none in the other.
+The CLD rows use the rescue (4, 0.95, 0.05), IDEA the plain rule.
+
+On one CPU thread (Apple M5 Pro), ONNX Runtime takes 37 ms per CLD tt̄ event and 10 ms per
+91 GeV event with full attention, as fast as PyTorch, and 16 and 8 ms with block attention.
+On IDEA, full attention takes 614 ms per event and block attention 63 ms, ten times less; the
+time grows faster than linearly with the number of hits (`onnx_time.pdf`). The time includes
+the features and the decision rule, not the reading of the event.
+
 ## Track fitting with Genfit
 
 ### Commissioning on CLD (2026-10-13 to 2026-10-15)

@@ -121,20 +121,21 @@ class TrackFormer(nn.Module):
         hits are confident are the dominant ML inefficiency on CLD (2026-11-11 study:
         (4, 0.95, 0.05) recovers most of them)."""
         act, A, _, _ = self(x, etaphi)
-        pa, P0 = torch.sigmoid(act), torch.sigmoid(A)
-        P = P0.clone(); P[pa <= thr] = 0.0
-        best = P.max(0)
-        lab = torch.where(best.values > thr, best.indices, torch.full_like(best.indices, -1))
-        if rescue is not None:
-            k, p_hi, floor = rescue
-            free = lab < 0
-            n_conf = (P0[:, free] > p_hi).sum(1) * ((pa <= thr) & (pa > floor))
-            acc = torch.nonzero(n_conf >= k).squeeze(1)
-            if len(acc) and free.any():
-                q = P0[acc][:, free].max(0)
-                idx = torch.nonzero(free).squeeze(1); ok = q.values > thr
-                lab[idx[ok]] = acc[q.indices[ok]]
-        return lab.cpu().numpy()
+        k, p_hi, floor = rescue if rescue is not None else (float("inf"), 1.0, 1.0)
+        return decide(act, A, thr, k, p_hi, floor).cpu().numpy()
+
+
+def decide(act, A, thr, k, p_hi, floor):
+    """TrackFormer.assign on the model outputs act[M], A[M, N] -> per-hit slot id[N] (-1 =
+    background); k = inf disables the rescue. Branch-free tensor operations, so that the rule is
+    exported inside the ONNX graph (export_onnx.py); the thresholds may be 0-d tensors."""
+    pa, P0 = torch.sigmoid(act), torch.sigmoid(A)
+    best = torch.where((pa > thr)[:, None], P0, 0.0).max(0)
+    lab = torch.where(best.values > thr, best.indices, -1)
+    free = lab < 0
+    n_conf = ((P0 > p_hi) & free[None]).sum(1).to(P0.dtype) * ((pa <= thr) & (pa > floor))
+    q = torch.where((n_conf >= k)[:, None], P0, 0.0).max(0)   # best accepted slot per hit
+    return torch.where(free & (q.values > thr), q.indices, lab)
 
 
 def load_checkpoint(path, dev, lsh_seed=0):

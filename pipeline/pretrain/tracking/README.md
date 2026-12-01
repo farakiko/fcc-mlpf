@@ -12,7 +12,8 @@ consumes.
 | file | content |
 |---|---|
 | `data.py` | canonical parquet → training events: the per-hit features and the labels; the shard cache |
-| `model.py` | TrackFormer; `assign`, the rule that turns the model output into track candidates; `load_checkpoint` |
+| `model.py` | TrackFormer; `assign` and `decide`, the rule that turns the model output into track candidates; `load_checkpoint` |
+| `export_onnx.py` | a checkpoint as one ONNX graph from the canonical hit columns to track candidates, for inference outside PyTorch; its comparison with PyTorch |
 | `metrics.py` | the definitions shared by training, evaluation and the fitted-level analysis |
 | `train.py` | training with the in-training monitor |
 | `eval.py` | finding-level evaluation of any number of checkpoints against the classical baseline, in the CLD paper's or the IDEA validation's figures |
@@ -108,7 +109,8 @@ of the monitor and the checkpoints only every R·N events.
 
 ## The input features
 
-Every hit is described by one vector of 34 features (`data.py::featurize`). The same position
+Every hit is described by one vector of 34 features (`data.py::featurize_t`, in torch so
+that the ONNX graph of `export_onnx.py` contains it; `featurize` calls it in float64). The same position
 can carry different physics for different hit types; this table is the authoritative map. The
 scaling constants bring typical values to the order of 0.1 to 1. The origin column records
 where each feature comes from: `std` is common practice since TrackML (HEPTv2 itself uses
@@ -143,7 +145,8 @@ shared vertex roles are where transfer between detectors is designed to happen.
 ## From model output to track candidates
 
 `TrackFormer.assign` is the one rule that turns the model output into candidates, used by the
-monitor, `eval.py` and the Genfit chain alike. A slot is active if its activity
+monitor, `eval.py`, the Genfit chain and the ONNX graph alike (`model.decide`, written without
+data-dependent branches so that it can be exported). A slot is active if its activity
 exceeds 0.5, and a hit joins its most probable active slot if that probability exceeds 0.5;
 other hits are background. The optional `rescue = (K, P_HI, FLOOR)` also accepts a slot below
 the activity threshold (but above `FLOOR`) that holds at least K still-unassigned hits with
@@ -216,6 +219,31 @@ impact-parameter discrimination of any number of ML chains against the baseline.
 
 The results of the trainings so far, with their dates and samples, are in
 [`docs/results.md`](../../../docs/results.md).
+
+## Deployment outside PyTorch
+
+The aim is to run the finder inside Key4hep, as a reconstruction algorithm that reads the
+digitized tracker hits and writes an `edm4hep::TrackCollection` for `GenfitTrackFitter` in the
+same job. `export_onnx.py` writes a checkpoint as one ONNX graph that contains the feature
+definition, the model and the decision rule, from the 21 canonical hit columns of one event to
+a slot id per hit. The algorithm then only fills these columns from EDM4hep, which is the
+detector's adapter (`postprocessing/`), and groups the hits by slot; a retrained model is a new
+file and needs no change in the algorithm. The thresholds of the rule are inputs of the graph,
+and the file records the checkpoint (path and SHA-256) and the code version in its metadata.
+
+```bash
+python export_onnx.py export --ckpt runs/t_cld_all/ep_019.pt --out t_cld_all.onnx
+python export_onnx.py check --onnx t_cld_all.onnx --ckpt runs/t_cld_all/ep_019.pt \
+    --inputs '<derived>/cld_ttbar/chunk_00000.parquet' --events 200 --rescue 4,0.95,0.05 --outdir onnx_check/
+```
+
+`check` compares ONNX Runtime with the PyTorch path of `genfit/export_infer.py` hit by hit and
+times both on one CPU thread (`onnx_check.txt`, `onnx_time.pdf`). The two agree to rounding
+(the graph computes the features in float32 instead of float64, and the kernels differ), so a
+hit can change track only where a probability lies at a threshold of the rule. For every event
+with differing hits, the check takes the slots involved and the smallest distance of one of
+their PyTorch probabilities to its threshold; the table gives the largest such distance. The export needs the `onnx` and `onnxscript`
+packages, the check `onnxruntime`; neither is needed for training.
 
 ## Track parameters
 

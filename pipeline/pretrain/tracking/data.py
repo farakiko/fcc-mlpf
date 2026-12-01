@@ -23,6 +23,7 @@ import zlib
 import numpy as np
 import pyarrow.parquet as pq
 import torch
+import torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from metrics import truth_perigee, truth_selection
@@ -38,31 +39,40 @@ FEAT_COLS = ["thit_x", "thit_y", "thit_z", "thit_role", "thit_modality", "thit_e
 
 
 def featurize(c):
-    """c: dict of per-hit np arrays (canonical columns) -> [N, NFEAT] float32."""
+    """c: dict of per-hit np arrays (canonical columns) -> x[N, NFEAT], etaphi[N, 3], float32,
+    computed by featurize_t in float64."""
+    cols = np.stack([np.asarray(c[k], np.float64) for k in FEAT_COLS], 1)
+    x, etaphi = featurize_t(torch.from_numpy(cols))
+    return x.numpy().astype(np.float32), etaphi.numpy().astype(np.float32)
+
+
+def featurize_t(cols):
+    """The feature definition. cols[N, len(FEAT_COLS)]: the canonical columns in FEAT_COLS order,
+    float32 or float64 -> x[N, NFEAT], etaphi[N, 3] (eta, sin phi, cos phi) in that dtype. Tensor
+    operations only, so that export_onnx.py exports it inside the model graph."""
+    c = dict(zip(FEAT_COLS, cols.unbind(1)))
     x, y, z = c["thit_x"], c["thit_y"], c["thit_z"]
-    r = np.hypot(x, y)
-    phi = np.arctan2(y, x)
-    eta = np.arcsinh(np.divide(z, r, out=np.zeros_like(z), where=r > 0))
-    edep = np.log10(np.clip(c["thit_edep"], 1e-9, None) * 1e6) / 5.0
-    wire = c["thit_modality"].astype(np.float64)        # 1 = wire hit; gates wire features
-    role = c["thit_role"].astype(int)
-    onehot = np.zeros((len(x), NROLE), dtype=np.float32)
-    onehot[np.arange(len(x)), np.clip(role, 0, NROLE - 1)] = 1.0
-    F = np.stack([
+    r = torch.sqrt(x * x + y * y)                      # torch.hypot has no ONNX conversion
+    phi = torch.atan2(y, x)
+    eta = torch.asinh(torch.where(r > 0, z / torch.where(r > 0, r, 1.0), 0.0))
+    edep = torch.log10(torch.clamp(c["thit_edep"], min=1e-9) * 1e6) / 5.0
+    wire = c["thit_modality"]                           # 1 = wire hit; gates wire features
+    onehot = F.one_hot(c["thit_role"].long().clamp(0, NROLE - 1), NROLE).to(cols.dtype)
+    sphi, cphi = torch.sin(phi), torch.cos(phi)
+    X = torch.stack([
         x / 1000, y / 1000, z / 1000, r / 1000,
-        np.sin(phi), np.cos(phi), eta / 3.0, edep,
+        sphi, cphi, eta / 3.0, edep,
         c["thit_du"] * 100, c["thit_dv"] * 100, c["thit_dw"] * 100,
         c["thit_drift_err"] * 100, c["thit_alongwire_err"] / 100,
         c["thit_wire_stereo"] * wire,
-        np.sin(c["thit_wire_azim"]) * wire, np.cos(c["thit_wire_azim"]) * wire,
+        torch.sin(c["thit_wire_azim"]) * wire, torch.cos(c["thit_wire_azim"]) * wire,
         c["thit_drift"] / 10,
         c["thit_left_x"] / 1000, c["thit_left_y"] / 1000, c["thit_left_z"] / 1000,
         c["thit_right_x"] / 1000, c["thit_right_y"] / 1000, c["thit_right_z"] / 1000,
         c["thit_nclusters"] / 30,
-        c["thit_modality"].astype(np.float64),
-    ], 1).astype(np.float32)
-    return np.concatenate([F, onehot], 1), np.stack(
-        [eta, np.sin(phi), np.cos(phi)], 1).astype(np.float32)
+        c["thit_modality"],
+    ], 1)
+    return torch.cat([X, onehot], 1), torch.stack([eta, sphi, cphi], 1)
 
 
 def load_parquet(path, pt_cut=0.1, min_hits=3, particles=False):
