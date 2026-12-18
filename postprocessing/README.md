@@ -26,11 +26,19 @@ python cld.py REC1.edm4hep.root [REC2 ...] out.parquet --detector CLD_o2_v08 \
     --stack key4hep-2026-04-08 --stages T,C
 
 # IDEA o1: from a digi file in one step (needs a key4hep environment for podio)
-./idea_digi_to_parquet.sh digi.root out.parquet --stack sw-nightlies-2026-09-13
+source /cvmfs/sw-nightlies.hsf.org/key4hep/setup.sh --lcg -r Tue
+./idea_digi_to_parquet.sh digi.root out.parquet --lcg Tue
 
 # audit any result
 python schema.py out.parquet
 ```
+
+The IDEA adapter names its stack as the Key4hep setup script does, because the two kinds of
+nightly are named differently: `--lcg DAY` for the LCG devkey-head view of a weekday, which is
+rebuilt every week and is therefore recorded with the build date of the view, and `--spack DATE`
+for a spack nightly. The adapter checks the name against the sourced environment
+(`KEY4HEP_STACK`) and refuses a mismatch. The CLD adapter records the production release as a
+label (`--stack`).
 
 The IDEA conversion runs in two steps internally: the vendored converter
 (`production/idea/src/process_tree.py`) writes A. De Vita's graph parquet, and `idea.py`
@@ -54,8 +62,16 @@ python batch_convert.py --adapter cld --inputs "<rec dir>/*.edm4hep.root" \
 
 The schema is implemented and enforced by `schema.py` (`write_events`, `audit_parquet`).
 Each row is one event; columns are lists. Units are mm, GeV, ns and rad. The current version
-is 0.3, which adds the optional calorimeter group to version 0.2; files of both versions are
-valid.
+is 0.4. Version 0.3 added the optional calorimeter group to version 0.2, and version 0.4 removes
+the tracker-hit columns that the model does not read: the energy deposit and its error, the
+time, the left and right candidate points of a drift-chamber hit and the cluster count. The
+digitizers do not smear the energy deposit, so it is the simulated value rather than a
+measurement, and the candidate points are one pair of points on the drift circle, along a
+direction fixed by convention rather than by the track; the drift measurement is described
+completely by the wire point, the wire direction and the drift distance. The tracker-hit
+columns therefore are the inputs of the model (`pipeline/pretrain/tracking/data.py`), the truth
+label and the simulated-hit truth used for diagnostics. Files of versions 0.2 and 0.3 carry a
+superset of these columns and remain valid.
 
 ### Roles and modalities
 
@@ -94,13 +110,10 @@ CLD and IDEA.
 |---|---|---|
 | `thit_x/y/z` | all | global position [mm]: the measured point for silicon, the wire reference point for a wire hit |
 | `thit_role`, `thit_modality` | all | see above |
-| `thit_edep`, `thit_edep_err`, `thit_time` | all | energy deposit and its error [GeV], time [ns] |
 | `thit_du`, `thit_dv`, `thit_dw` | silicon | measurement uncertainties [mm] (TrackerHitPlane: du, dv, 0; TrackerHit3D: square roots of the covariance diagonal) |
 | `thit_wire_stereo`, `thit_wire_azim` | wire | wire direction angles [rad] |
-| `thit_drift`, `thit_drift_err` | wire | drift distance and its error [mm] |
+| `thit_drift`, `thit_drift_err` | wire | drift distance from the digitizer and its error [mm] |
 | `thit_alongwire_err` | wire | uncertainty of the position along the wire [mm] |
-| `thit_left_x/y/z`, `thit_right_x/y/z` | wire | the two candidate crossing points on either side of the wire (engineered, A. De Vita) |
-| `thit_nclusters` | wire | number of ionization clusters (dN/dx) |
 | `thit_mc` | all | row of the hit's MC particle in the `mc_*` block (−1 = no truth link) |
 | `thit_secondary`, `thit_overlay` | all | truth flags: produced by a secondary particle; background overlay |
 | `thit_true_x/y/z`, `thit_true_px/py/pz`, `thit_pathlen` | all | simulated-hit truth (true crossing point, particle momentum at the hit, path length), for diagnostics; never a model input |
@@ -161,17 +174,14 @@ the walk is a property of the detector and lives in the adapter.
 | `hit_x/y/z` | `thit_x/y/z` | copy |
 | `hit_type` (0 = drift chamber, 1 = planar) | `thit_modality` | 0 → 1, 1 → 0 (canonical: 1 = wire) |
 | `hit_role`* | `thit_role` | copy (0, 1, 6, 7, 8) |
-| `hit_EDep`, `hit_EDep_err`*, `hit_time` | `thit_edep`, `thit_edep_err`, `thit_time` | copy |
-| `leftPosition_x/y/z`, `rightPosition_x/y/z` | `thit_left_*`, `thit_right_*` | copy |
-| — | `thit_drift` | ½ · \|left − right\| |
-| `drift_dist_err`*, `pos_along_wire_err`* | `thit_drift_err`, `thit_alongwire_err` | copy |
+| `drift_distance`*, `drift_dist_err`*, `pos_along_wire_err`* | `thit_drift`, `thit_drift_err`, `thit_alongwire_err` | copy |
 | `wire_stereo`*, `wire_azimuthal`* | `thit_wire_stereo`, `thit_wire_azim` | copy |
 | `hit_du/dv/dw`* | `thit_du/dv/dw` | copy |
-| `cluster_count` | `thit_nclusters` | copy |
 | `hit_particle_index` (podio index) | `thit_mc` | remapped through `part_id` to the stored row |
 | `produced_by_secondary`, `overlay` | `thit_secondary`, `thit_overlay` | copy |
 | `hit_x/y/z_true`, `hit_px/py/pz`, `hit_pathLength` | `thit_true_*`, `thit_true_p*`, `thit_pathlen` | copy |
 | `superLayer`, `layer`, `phi`, `stereo` (cell identifiers) | dropped | geometry-specific; the wire angles carry the physics |
+| `hit_EDep`, `hit_EDep_err`*, `hit_time`, `leftPosition_*`, `rightPosition_*`, `cluster_count` | dropped | not model inputs (see the schema version 0.4 above) |
 | `part_p_t`, `part_theta`, `part_phi` | `mc_px/py/pz` | pT cos φ, pT sin φ, p cos θ |
 | `part_p`, `part_m` | `mc_e`, `mc_m` | E = √(p² + m²) |
 | `part_pid`, `gen_status`, `part_sim_status`*, `part_charge`* | `mc_pdg`, `mc_genstatus`, `mc_simstatus`, `mc_charge` | copy |
@@ -179,7 +189,8 @@ the walk is a property of the detector and lives in the adapter.
 | `part_parent` (podio index) | `mc_parent` | remapped to the stored row (−1 if not stored) |
 | `part_id` | dropped after the remapping | |
 
-\* Columns added by our local modifications of `process_tree.py` (2026-10-01). Files written
+\* Columns added by our local modifications of `process_tree.py` (2026-10-01; `drift_distance`
+2026-12-18). Files written
 by the unmodified upstream converter lack them, and `idea.py` rejects such files.
 
 ## Column mapping: CLD (REC EDM4hep) to canonical
@@ -190,9 +201,8 @@ by the unmodified upstream converter lack them, and `idea.py` rejects such files
 |---|---|---|
 | `{VXD,VXDEndcap,I,IEndcap,O,OEndcap}TrackerHits.position` | `thit_x/y/z` | copy; role 0–5 by collection |
 | — | `thit_modality` | 0 (all silicon) |
-| `.eDep`, `.eDepError`, `.time` | `thit_edep`, `thit_edep_err`, `thit_time` | copy |
 | `.du`, `.dv` | `thit_du`, `thit_dv` (`thit_dw` = 0) | copy |
-| wire columns, candidate points, cluster count | all 0 | not applicable |
+| wire columns | all 0 | not applicable |
 | digitized → simulated relation → `SimTrackerHit.particle` | `thit_mc` | followed through; the MC row is the podio index |
 | `SimTrackerHit` truth | `thit_true_*`, `thit_true_p*`, `thit_pathlen`, `thit_secondary` | copy (`thit_overlay` = 0) |
 | `MCParticles.*` | `mc_*` | copy (the momentum is already Cartesian) |

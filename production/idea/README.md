@@ -75,7 +75,8 @@ drift-chamber hit it computes the two candidate crossing points on either side o
 (`drift_ambiguity_positions`, the left/right ambiguity of a drift measurement made
 explicit), the representation that De Vita's models train on; for the silicon hits it
 extracts the planar measurement (`extract_planar_hits`); and it records the MC particle of
-every hit as the truth label. Our local modifications add the measurement uncertainties, the
-wire angles and a detector-global role per hit. The canonical training schema keeps both the
-raw wire measurement and the two candidate points, and the [T] features use both
-(`postprocessing/README.md`, `pipeline/pretrain/tracking/README.md`).
+every hit as the truth label. Our local modifications add the drift distance, the
+measurement uncertainties, the wire angles and a detector-global role per hit. The converter
+keeps the candidate points, the energy deposit and the cluster count in its own output; the
+canonical training schema does not carry them, and the [T] features use the raw wire
+measurement only (`postprocessing/README.md`, `pipeline/pretrain/tracking/README.md`).

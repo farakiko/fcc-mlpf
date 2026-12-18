@@ -43,6 +43,7 @@ HIT_FIELDS = (
     # Andrea's engineered representation (L/R, cluster_count) AND the underlying raw
     # quantities + uncertainties (CLD-parity feature set; needed for ambiguity-aware
     # models and the weighted track fit).  Zero where not applicable to a hit type.
+    "drift_distance",        # DCH: distanceToWire                 (planar: 0)
     "drift_dist_err",        # DCH: distanceToWireError            (planar: 0)
     "pos_along_wire_err",    # DCH: positionAlongWireError         (planar: 0)
     "wire_stereo",           # DCH: wireStereoAngle [rad]          (planar: 0)
@@ -223,6 +224,7 @@ def extract_drift_hits(event, metadata, values, hit_mc_indices):
         values["phi"].append(decoder.get(cell_id, "nphi"))
         values["stereo"].append(decoder.get(cell_id, "stereosign"))
         # LOCAL MODIFICATION (fcc-mlpf): raw drift-measurement quantities + uncertainties
+        values["drift_distance"].append(drift_distance)
         values["drift_dist_err"].append(float(digi_hit.getDistanceToWireError()))
         values["pos_along_wire_err"].append(float(digi_hit.getPositionAlongWireError()))
         values["wire_stereo"].append(wire_stereo)
@@ -293,6 +295,7 @@ def extract_planar_hits(event, values, hit_mc_indices):
             values["phi"].append(0)
             values["stereo"].append(0)
             # LOCAL MODIFICATION (fcc-mlpf): uncertainties + role (CLD-parity features)
+            values["drift_distance"].append(0.0)
             values["drift_dist_err"].append(0.0)
             values["pos_along_wire_err"].append(0.0)
             values["wire_stereo"].append(0.0)
@@ -380,14 +383,17 @@ def append_event(columns, values, event_number, n_hits, n_particles):
 
 
 def make_arrow_table(columns, file_number):
-    events = ak.Array(columns)
-    for name in ("event_number", "n_hit", "n_part"):
-        events = ak.with_field(events, ak.values_astype(events[name], np.int32), name)
+    # LOCAL MODIFICATION (fcc-mlpf): each jagged field is built from one concatenated array and
+    # its counts; ak.Array(columns) iterated every value (most of the converter's time on IDEA
+    # tt). Same types and values as before.
+    fields = {name: np.asarray(columns[name], dtype=np.int32)
+              for name in ("event_number", "n_hit", "n_part")}
     for name in VECTOR_FIELDS:
-        events = ak.with_field(events, ak.values_astype(events[name], np.float32), name)
-    events = ak.with_field(
-        events, np.full(len(events), file_number, dtype=np.int32), "file_number"
-    )
+        parts = columns[name]
+        flat = np.concatenate(parts) if parts else np.zeros(0, np.float32)
+        fields[name] = ak.unflatten(flat.astype(np.float32), np.array([len(x) for x in parts], np.int64))
+    fields["file_number"] = np.full(len(columns["event_number"]), file_number, dtype=np.int32)
+    events = ak.zip(fields, depth_limit=1)
     return ak.to_arrow_table(events, extensionarray=True)
 
 

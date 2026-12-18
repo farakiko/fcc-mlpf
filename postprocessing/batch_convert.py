@@ -13,9 +13,11 @@ CLD example (anywhere with python+uproot+awkward+pyarrow):
       --files-per-chunk 20 --nproc 8 --stack key4hep-2026-04-08
 
 IDEA o1 (needs a key4hep env for podio; uses the digi->canonical wrapper per file,
-then merges per chunk is NOT supported -- run with --files-per-chunk 1):
+then merges per chunk is NOT supported -- run with --files-per-chunk 1). The stack is the
+sourced nightly, named as the setup script names it: --lcg DAY or --spack DATE.
+  source /cvmfs/sw-nightlies.hsf.org/key4hep/setup.sh --lcg -r Tue
   python batch_convert.py --adapter idea --inputs ".../Zuds/digi/*.root" \
-      --outdir ... --files-per-chunk 1 --nproc 4 --stack sw-nightlies-2026-09-13
+      --outdir ... --files-per-chunk 1 --nproc 4 --lcg Tue
 """
 import argparse
 import datetime
@@ -28,7 +30,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def convert_chunk(adapter, files, out, stack, detector, stages="T"):
+def convert_chunk(adapter, files, out, stack, stack_args, detector, stages="T"):
     if os.path.exists(out):
         return out, "skipped (exists)"
     tmp = out + ".tmp.parquet"
@@ -40,7 +42,7 @@ def convert_chunk(adapter, files, out, stack, detector, stages="T"):
             cmd += ["--stages", stages]
         elif adapter == "idea":
             assert len(files) == 1, "idea adapter converts one digi file per chunk"
-            cmd = ["bash", os.path.join(HERE, "idea_digi_to_parquet.sh"), files[0], tmp, "--stack", stack]
+            cmd = ["bash", os.path.join(HERE, "idea_digi_to_parquet.sh"), files[0], tmp] + stack_args
         else:
             raise ValueError(adapter)
         subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -64,7 +66,6 @@ def main():
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--files-per-chunk", type=int, default=20)
     ap.add_argument("--nproc", type=int, default=8)
-    ap.add_argument("--stack", required=True, help="stack label for provenance metadata")
     ap.add_argument("--detector", default="", help="override detector label (cld adapter)")
     ap.add_argument("--max-files", type=int, default=0, help="0 = all")
     ap.add_argument("--stages", default="T",
@@ -73,9 +74,16 @@ def main():
     # job writes its own MANIFEST_<N>.txt)
     ap.add_argument("--job-index", type=int, default=0)
     ap.add_argument("--num-jobs", type=int, default=1)
+    sys.path.insert(0, HERE)
+    from schema import add_stack_args, stack_label
+    add_stack_args(ap, allow_label=True)
     args = ap.parse_args()
     if args.adapter == "idea" and (args.detector or args.stages != "T"):
         sys.exit("--detector and --stages apply to the cld adapter only")
+    if args.adapter == "idea" and args.stack:
+        sys.exit("idea adapter: name the sourced nightly with --lcg DAY or --spack DATE")
+    stack_args = ["--lcg", args.lcg] if args.lcg else ["--spack", args.spack] if args.spack else []
+    args.stack = stack_label(args.lcg, args.spack, args.stack)      # checked against the environment
 
     files = sorted(glob.glob(args.inputs))
     if args.max_files:
@@ -108,7 +116,7 @@ def main():
     with ProcessPoolExecutor(max_workers=args.nproc) as ex:
         for ci, ch in mine:
             out = os.path.join(args.outdir, f"chunk_{ci:05d}.parquet")
-            jobs[ex.submit(convert_chunk, args.adapter, ch, out, args.stack, args.detector, args.stages)] = (ci, ch)
+            jobs[ex.submit(convert_chunk, args.adapter, ch, out, args.stack, stack_args, args.detector, args.stages)] = (ci, ch)
         done = fail = 0
         for fut in as_completed(jobs):
             ci, ch = jobs[fut]

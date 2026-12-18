@@ -49,11 +49,13 @@ mean something else in the ML literature.
   `--detector`; the hit-provenance rule is documented in `genfit/README.md`.
 - **[T] model**: TrackFormer (HEPTv2-style, arXiv:2606.20437), transformer encoder (full
   attention; `--attn lsh` as fallback) and slot decoder, d = 128, 1.4M parameters; losses:
-  Hungarian-matched focal and Dice, slot activity, background, InfoNCE. 34 detector-blind
+  Hungarian-matched focal and Dice, slot activity, background, InfoNCE. 26 detector-blind
   features per hit, no detector token: identity only through the modality flag and the
   detector-global role one-hot, with the vertex roles shared by CLD and IDEA. The feature table
   with its origin column is in `pipeline/pretrain/tracking/README.md`; the truth-leakage audit
-  of the features (2026-10-13) is clean.
+  of the features (2026-10-13) is clean. Not features (2026-12-17): the energy deposit (not
+  smeared by the digitizers, so the simulated value), the drift left/right candidate points (one
+  conventional point pair on the drift circle) and the cluster count; models up to v3 used 34.
 - **Splits**: the held-out set is the first 10% of the sorted chunks of each dataset
   (`--test-first N` for one dataset, `--test-frac 0.1` for several, applied per glob). No third
   split; "validation" means this held-out set.
@@ -160,9 +162,10 @@ READMEs and docs follow the user's papers (e.g. arXiv:2606.14373):
   `run_pf.sh`, `mask3d/` (ported from mlpf; parts derive from hepattn, GPL-3.0).
 - `pipeline/finetune/`: planned.
 - `docs/acat2027_abstract.md` (the target), `docs/results.md` (the results log).
-- Pinned stacks: CLD production = key4hep 2026-04-08; IDEA and Genfit = nightly 2026-10-04
-  (`--spack -r`). Nightlies are removed from cvmfs after weeks; re-pin deliberately and record
-  it.
+- Pinned stacks: CLD production = key4hep 2026-04-08; IDEA conversion = the LCG devkey-head
+  nightly view of Tuesday (`--lcg -r Tue`, build 2026-12-15; user, 2026-12-18); Genfit = nightly
+  2026-10-04 (`--spack -r`, no longer on cvmfs). Nightlies are removed from cvmfs after weeks
+  and the weekday LCG views are rebuilt every week; re-pin deliberately and record it.
 
 ## Pitfalls that already cost time
 

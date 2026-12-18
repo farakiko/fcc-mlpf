@@ -9,11 +9,12 @@ event); non-selected particles' hits -> -1 (background class for the aux losses)
 track_d0 = true transverse impact parameter (metrics.truth_perigee, with the file's B_tesla),
 used only by the evaluation's prompt/displaced split.
 
-Features (F = 34, modality-aware; zeros where a field doesn't apply):
-  pos/1000 (3), r/1000, sin/cos phi, eta/3, log-eDep,
+Features (F = 26, modality-aware; zeros where a field doesn't apply):
+  pos/1000 (3), r/1000, sin/cos phi, eta/3,
   du,dv,dw *100, drift_err*100, alongwire_err/100,
-  stereo, sin/cos wire-azim, drift/10, L and R candidate pos /1000 (6),
-  nclusters/30, modality, role one-hot (9)
+  stereo, sin/cos wire-azim, drift/10, modality, role one-hot (9)
+No energy deposit (not smeared by the digitizers: the simulated value), no left/right drift
+candidates (one arbitrary point pair on the drift circle), no cluster count (2026-12-17).
 """
 import io
 import os
@@ -28,13 +29,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from metrics import truth_perigee, truth_selection
 
 NROLE = 9
-NFEAT = 25 + NROLE
+NFEAT = 17 + NROLE
 # canonical columns read by featurize() -- keep in sync with it
-FEAT_COLS = ["thit_x", "thit_y", "thit_z", "thit_role", "thit_modality", "thit_edep",
+FEAT_COLS = ["thit_x", "thit_y", "thit_z", "thit_role", "thit_modality",
              "thit_du", "thit_dv", "thit_dw", "thit_drift", "thit_drift_err",
-             "thit_alongwire_err", "thit_wire_stereo", "thit_wire_azim",
-             "thit_left_x", "thit_left_y", "thit_left_z",
-             "thit_right_x", "thit_right_y", "thit_right_z", "thit_nclusters"]
+             "thit_alongwire_err", "thit_wire_stereo", "thit_wire_azim"]
 
 
 def featurize(c):
@@ -43,22 +42,18 @@ def featurize(c):
     r = np.hypot(x, y)
     phi = np.arctan2(y, x)
     eta = np.arcsinh(np.divide(z, r, out=np.zeros_like(z), where=r > 0))
-    edep = np.log10(np.clip(c["thit_edep"], 1e-9, None) * 1e6) / 5.0
     wire = c["thit_modality"].astype(np.float64)        # 1 = wire hit; gates wire features
     role = c["thit_role"].astype(int)
     onehot = np.zeros((len(x), NROLE), dtype=np.float32)
     onehot[np.arange(len(x)), np.clip(role, 0, NROLE - 1)] = 1.0
     F = np.stack([
         x / 1000, y / 1000, z / 1000, r / 1000,
-        np.sin(phi), np.cos(phi), eta / 3.0, edep,
+        np.sin(phi), np.cos(phi), eta / 3.0,
         c["thit_du"] * 100, c["thit_dv"] * 100, c["thit_dw"] * 100,
         c["thit_drift_err"] * 100, c["thit_alongwire_err"] / 100,
         c["thit_wire_stereo"] * wire,
         np.sin(c["thit_wire_azim"]) * wire, np.cos(c["thit_wire_azim"]) * wire,
         c["thit_drift"] / 10,
-        c["thit_left_x"] / 1000, c["thit_left_y"] / 1000, c["thit_left_z"] / 1000,
-        c["thit_right_x"] / 1000, c["thit_right_y"] / 1000, c["thit_right_z"] / 1000,
-        c["thit_nclusters"] / 30,
         c["thit_modality"].astype(np.float64),
     ], 1).astype(np.float32)
     return np.concatenate([F, onehot], 1), np.stack(
@@ -179,7 +174,8 @@ def _build_one(p, shard_dir, pt_cut, min_hits):
     with open(mp, "w") as f:
         json.dump({"n": len(evs), "kmax": max((e["K"] for e in evs), default=0),
                    "detectors": sorted(set(e["detector"] for e in evs)),
-                   "datasets": [dataset], "pt_cut": pt_cut, "min_hits": min_hits}, f)
+                   "datasets": [dataset], "pt_cut": pt_cut, "min_hits": min_hits,
+                   "nfeat": NFEAT}, f)
     print(f"  shard {key}: {len(evs)} events", flush=True)
 
 
@@ -207,6 +203,10 @@ def build_shards(parquets, shard_dir, pt_cut=0.1, min_hits=3, jobs=1):
         if (m.get("pt_cut", 0.1), m.get("min_hits", 3)) != (pt_cut, min_hits):
             raise SystemExit(f"{sp}: built with pt_cut {m.get('pt_cut', 0.1)}, min_hits "
                              f"{m.get('min_hits', 3)}; requested {pt_cut}, {min_hits} (use another shard dir)")
+        # the features are baked in too; caches before 2026-12-17 lack the field (34 features)
+        if m.get("nfeat", 34) != NFEAT:
+            raise SystemExit(f"{sp}: built with {m.get('nfeat', 34)} features per hit; featurize "
+                             f"now gives {NFEAT} (use another shard dir)")
         paths.append(sp)
         meta["n_events"] += m["n"]
         meta["kmax"] = max(meta["kmax"], m["kmax"])

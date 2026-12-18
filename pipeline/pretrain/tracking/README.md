@@ -67,7 +67,8 @@ Each parquet file is converted once into a shard of featurized events and kept i
 across datasets. Shards are compact (zlib-compressed, integer labels, no redundant copy of η
 and φ): about 41 bytes per hit, 4.7 times less than plain `torch.save`, and about 2 ms to
 decompress. The six CLD samples (1.15 million events) take 23 GB. A cache records the truth
-selection it was built with (`--pt-cut`, `--min-hits`) and refuses another. It can be built in
+selection and the number of features per hit it was built with (`--pt-cut`, `--min-hits`,
+`data.NFEAT`) and refuses another. It can be built in
 parallel before training, held-out chunks first:
 
 ```bash
@@ -108,7 +109,7 @@ of the monitor and the checkpoints only every R·N events.
 
 ## The input features
 
-Every hit is described by one vector of 34 features (`data.py::featurize`). The same position
+Every hit is described by one vector of 26 features (`data.py::featurize`). The same position
 can carry different physics for different hit types; this table is the authoritative map. The
 scaling constants bring typical values to the order of 0.1 to 1. The origin column records
 where each feature comes from: `std` is common practice since TrackML (HEPTv2 itself uses
@@ -116,25 +117,29 @@ little more than the coordinates); `ADV` is inherited from A. De Vita's drift-ch
 `ours` is our addition to his converter; `ours*` is the cross-detector design introduced here
 (one union layout, detector-global roles, features gated by the modality, no detector token).
 The features are digitized measurements and detector geometry only; truth enters only as the
-training labels. An audit of the features for truth leakage (2026-10-13), including the
-left/right ordering of the drift candidates, which is purely geometric, found none.
+training labels. An audit of the features for truth leakage (2026-10-13) found none.
+
+Three quantities of the canonical files are deliberately not features. The energy deposit is
+not smeared by the digitizers, so it is the simulated value rather than a measurement. The
+left and right candidate points of a drift-chamber hit are one pair of points on the drift
+circle, along a direction perpendicular to the wire that is fixed by convention rather than by
+the track; the measurement is the whole circle, which the wire point, the wire direction and
+the drift distance describe completely. The cluster count was removed together with them. None
+of the three is written to the canonical files from schema version 0.4 on.
 
 | index | feature | origin | CLD silicon | IDEA silicon (vertex, wrapper) | IDEA drift chamber | notes |
 |---:|---|---|---|---|---|---|
-| 0–2 | x, y, z ÷ 1000 | std (wire point: ADV) | measured point | measured point | wire reference point, not the crossing point | read together with index 24 |
+| 0–2 | x, y, z ÷ 1000 | std (wire point: ADV) | measured point | measured point | wire reference point, not the crossing point | read together with index 16 |
 | 3 | r ÷ 1000 | std | from 0–2 | from 0–2 | wire radius | |
 | 4–6 | sin φ, cos φ, η ÷ 3 | std | hit direction from the origin | same | of the wire point | |
-| 7 | log₁₀(E_dep · 10⁶) ÷ 5 | std | silicon deposit | silicon deposit | gas deposit | distributions differ by material; the role disambiguates |
-| 8–10 | du, dv, dw × 100 | ours | du, dv, 0 | du, dv, 0 | 0 | silicon only |
-| 11 | drift-distance error × 100 | ours | 0 | 0 | about 100 µm | wire only |
-| 12 | along-wire error ÷ 100 | ours | 0 | 0 | about 30 mm | wire only; 300:1 anisotropy with index 11 |
-| 13 | wire stereo angle | ours | 0 | 0 | ±0.25 rad | multiplied by the modality |
-| 14–15 | sin, cos of the wire azimuth | ours | 0 | 0 | wire direction | multiplied by the modality, so silicon hits carry no constant cos 0 = 1 |
-| 16 | drift distance ÷ 10 | ADV | 0 | 0 | the drift measurement | wire only |
-| 17–22 | left and right candidate points ÷ 1000 | ADV | 0 | 0 | the two candidate crossing points | wire only; deliberately redundant with 0–2 and 13–16 |
-| 23 | cluster count ÷ 30 | ADV | 0 | 0 | dN/dx cluster count | wire only; carries particle identification |
-| 24 | modality | ADV, generalized | 0 | 0 | 1 | how indices 0–23 are to be read |
-| 25–33 | role one-hot (9) | ours* | roles 0–5 (vertex, inner, outer tracker × barrel, endcap) | roles 0, 1 (vertex) and 7, 8 (wrapper) | role 6 | detector-global; the vertex roles 0 and 1 are shared by CLD and IDEA |
+| 7–9 | du, dv, dw × 100 | ours | du, dv, 0 | du, dv, 0 | 0 | silicon only |
+| 10 | drift-distance error × 100 | ours | 0 | 0 | about 100 µm | wire only |
+| 11 | along-wire error ÷ 100 | ours | 0 | 0 | about 30 mm | wire only; 300:1 anisotropy with index 10 |
+| 12 | wire stereo angle | ours | 0 | 0 | ±0.25 rad | multiplied by the modality |
+| 13–14 | sin, cos of the wire azimuth | ours | 0 | 0 | wire direction | multiplied by the modality, so silicon hits carry no constant cos 0 = 1 |
+| 15 | drift distance ÷ 10 | ADV | 0 | 0 | the drift measurement | wire only |
+| 16 | modality | ADV, generalized | 0 | 0 | 1 | how indices 0–15 are to be read |
+| 17–25 | role one-hot (9) | ours* | roles 0–5 (vertex, inner, outer tracker × barrel, endcap) | roles 0, 1 (vertex) and 7, 8 (wrapper) | role 6 | detector-global; the vertex roles 0 and 1 are shared by CLD and IDEA |
 
 There is no detector token: detector identity follows from the modality and the role, and the
 shared vertex roles are where transfer between detectors is designed to happen.

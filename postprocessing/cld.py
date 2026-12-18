@@ -44,8 +44,7 @@ CHT_MODALITY = {1: 0, 2: 1, 3: 2}                 # caloID -> schema.CALO_MODALI
 CALO_FACE = dict(apothem=2150.0, nsides=12, endcap_z=2307.0)
 BIT_BACKSCATTER, BIT_DECAYED_IN_TRACKER = 29, 27  # edm4hep MCParticle simulatorStatus bits
 WIRE_ZERO = ["thit_wire_stereo", "thit_wire_azim", "thit_drift", "thit_drift_err",
-             "thit_alongwire_err", "thit_left_x", "thit_left_y", "thit_left_z",
-             "thit_right_x", "thit_right_y", "thit_right_z"]
+             "thit_alongwire_err"]
 
 
 def collection_ids(f):
@@ -140,8 +139,7 @@ def read_calo(arr, i, name2id, K):
 
 def read_tracker(arr, i, name2id):
     """Tracker group of event i ([T]: thit_* + baseline bhit_track/btrack_mc)."""
-    e = {k: [] for k in ["thit_x", "thit_y", "thit_z", "thit_role", "thit_edep",
-                         "thit_edep_err", "thit_time", "thit_du", "thit_dv",
+    e = {k: [] for k in ["thit_x", "thit_y", "thit_z", "thit_role", "thit_du", "thit_dv",
                          "thit_mc", "thit_secondary",
                          "thit_true_x", "thit_true_y", "thit_true_z",
                          "thit_true_px", "thit_true_py", "thit_true_pz", "thit_pathlen"]}
@@ -157,9 +155,6 @@ def read_tracker(arr, i, name2id):
         e["thit_y"] += list(np.asarray(arr(f"{digi}/{digi}.position.y")[i]))
         e["thit_z"] += list(np.asarray(arr(f"{digi}/{digi}.position.z")[i]))
         e["thit_role"] += [role] * n
-        e["thit_edep"] += list(np.asarray(arr(f"{digi}/{digi}.eDep")[i]))
-        e["thit_edep_err"] += list(np.asarray(arr(f"{digi}/{digi}.eDepError")[i]))
-        e["thit_time"] += list(np.asarray(arr(f"{digi}/{digi}.time")[i]))
         e["thit_du"] += list(np.asarray(arr(f"{digi}/{digi}.du")[i]))
         e["thit_dv"] += list(np.asarray(arr(f"{digi}/{digi}.dv")[i]))
         # truth chain digi -> sim -> MC + sim-hit truth payload
@@ -185,7 +180,6 @@ def read_tracker(arr, i, name2id):
     e["thit_modality"] = np.zeros(nh, np.int64)
     e["thit_dw"] = np.zeros(nh, np.float32)
     e["thit_overlay"] = np.zeros(nh, np.int64)
-    e["thit_nclusters"] = np.zeros(nh, np.int64)
     for k in WIRE_ZERO:
         e[k] = np.zeros(nh, np.float32)
     # baseline finder
